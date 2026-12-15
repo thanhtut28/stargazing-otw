@@ -1,6 +1,7 @@
 // Every garment in 3D: which cut it uses and how its prints are laid. Keys are CMS slugs.
 import * as T from 'three';
-import { loadGarment, cloth, print, photoPrint, hanger } from './garment';
+import { loadGarment, cloth, liteCloth, dressUp, print, photoPrint, hanger, textureOf, stitched, size } from './garment';
+import BAKED from './prints.json';
 import { marks } from './marks';
 const MARK = marks.word.d;
 const WHITE = '#e9e8e4', TONAL = '#2b2b2c', GREY = '#48484a';
@@ -32,15 +33,21 @@ export const cutOf = (id) => (DRESS[id] || PLAIN).g;
 let fonts; const ready = () => (fonts ||= Promise.all([document.fonts.load('100px Killig', 'Sg1'), document.fonts.load('100px Bat', 'S')]).catch(() => {}));
 const geo = {}, made = new Map();
 export const geometry = (g) => (geo[g] ||= loadGarment(g));
-const dressed = {};
-export const dress = (id) => (dressed[id] ||= (async () => { await ready(); const d = DRESS[id] || PLAIN, [front, back] = await Promise.all([d.front?.(), d.back?.()]); return { ...d, front, back }; })());
-export const hangerFor = (g) => (g === 'pants' ? hanger('clips', 0, 0, 6.7) : hanger('', ...(CUTS[g.slice(0, 3)] || CUTS[g])));
+/* Prints are drawn once on a computer (npm run bake:prints) and shipped as pictures. Anything not baked yet is still drawn here. */
+export const fileOf = (id) => (id === 'TrplStar' ? 'trplstar-black' : id.toLowerCase());
+const known = (id) => (DRESS[id] ? id : 'plain'), spec = (id) => DRESS[id] || PLAIN;
+export const draw = async (id) => { await ready(); const d = spec(id), [front, back] = await Promise.all([d.front?.(), d.back?.()]); return { ...d, front, back }; }, ids = [...Object.keys(DRESS), 'plain'];
+const load = async (id, side, rect) => { const t = await textureOf(`/assets/prints/${fileOf(id)}-${side}-${size}.webp`); t.colorSpace = T.SRGBColorSpace; t.premultiplyAlpha = true; t.anisotropy = size === 'sm' ? 4 : 8; t.needsUpdate = true; return { tex: t, rect }; };
+const dressed = {}; export const dress = (id) => (dressed[known(id)] ||= (async () => { const k = known(id), b = BAKED[k]; if (!b) return draw(k); const [front, back] = await Promise.all([b.front && load(k, 'front', b.front), b.back && load(k, 'back', b.back)]); return { ...spec(id), front, back }; })());
+const hangers = {}; export const hangerFor = (g) => (hangers[g.slice(0, 3)] ||= newHanger(g)).clone();
+const newHanger = (g) => (g === 'pants' ? hanger('clips', 0, 0, 6.7) : hanger('', ...(CUTS[g.slice(0, 3)] || CUTS[g])));
 /* one body per piece, shared by every world, so it can walk from the rail to its own page */
 export function garment(id) {
   if (!made.has(id)) made.set(id, (async () => {
-    const d = await dress(id), g = await geometry(d.g), m = new T.Mesh(g, cloth({ shape: d.g, weaveKind: d.weave, base: d.base, wash: d.wash, front: d.front, back: d.back })), body = new T.Group();
-    body.add(m, hangerFor(d.g)); body.position.y = -HOOK;
-    const sway = new T.Group(); sway.add(body); return { id, cut: d.g, sway, length: LENGTH[d.g], textures: [d.front?.tex, d.back?.tex].filter(Boolean) };
+    const d = spec(id), [g] = await Promise.all([geometry(d.g), stitched(d.g)]), full = cloth({ shape: d.g, weaveKind: d.weave, base: d.base, wash: d.wash }), lite = liteCloth(full, d.base), m = new T.Mesh(g, size === 'sm' ? lite : full), body = new T.Group();
+    body.add(m, hangerFor(d.g)); body.position.y = -HOOK; const sway = new T.Group(); sway.add(body); const it = { id, cut: d.g, sway, mesh: m, full, lite, length: LENGTH[d.g], textures: [] };
+    // the garment can hang before its print has arrived
+    it.prints = dress(id).then((p) => { it.textures = [p.front?.tex, p.back?.tex].filter(Boolean); it.put = () => { for (const s of ['front', 'back']) if (p[s]) dressUp(full, s, p[s]); it.put = null; }; return it; }); return it;
   })());
   return made.get(id);
 }

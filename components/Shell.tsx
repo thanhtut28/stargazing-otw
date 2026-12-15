@@ -41,7 +41,7 @@ export function Shell() {
     let id = 0; const hold = () => { if (!w.left || performance.now() - t0 > 650) return; if (Math.abs(scrollY - to) > 1) put(); id = requestAnimationFrame(hold); }; id = requestAnimationFrame(hold);
     const r = setTimeout(() => ScrollTrigger.refresh(), 300); return () => { cancelAnimationFrame(id); clearTimeout(r); };
   }, [path]);
-  const solid = path === '/closet/safe-house' || path === '/about'; // elsewhere the menu inverts whatever is behind it
+  const solid = ['/', '/closet', '/about', '/closet/safe-house'].includes(path); // elsewhere the menu inverts whatever is behind it
   return <>
     <canvas id="stage" ref={ref} aria-hidden="true" />
     <header ref={head} className={`bar${solid ? '' : ' blend'}`}>

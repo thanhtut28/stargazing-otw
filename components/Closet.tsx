@@ -27,7 +27,7 @@ export function Closet({ pieces }: { pieces: Item[] }) {
     return () => { dead = true; world.current = null; ro.disconnect(); removeEventListener('resize', rs); h.removeEventListener('wheel', wheel); removeEventListener('keydown', key); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  useEffect(() => { world.current?.show(shown.map((x) => x.id), at); router.prefetch(`/closet/${shown[at].path}`); }, [shown, at, router]);
+  useEffect(() => { world.current?.show(shown.map((x) => x.id), at); const t = setTimeout(() => router.prefetch(`/closet/${shown[at].path}`), 450); return () => clearTimeout(t); }, [shown, at, router]);
   // one finger: sideways moves the rail, down pulls the front piece off it, a tap opens
   const g = useRef({ on: false, axis: '', x: 0, y: 0, lx: 0, lt: 0, v: 0, vh: 0 });
   const down = (e: React.PointerEvent) => { if (e.button) return; Object.assign(g.current, { on: true, axis: '', x: e.clientX, y: e.clientY, lx: e.clientX, lt: performance.now(), v: 0, vh: innerWidth <= 820 ? innerWidth * .62 : 330 }); try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ } };

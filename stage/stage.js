@@ -7,13 +7,14 @@ class Stage {
   mount(canvas) {
     if (this.canvas === canvas) return; this.canvas = canvas;
     try { this.r = new T.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' }); } catch { this.ok = false; document.documentElement.classList.add('no-gl'); return; }
-    const fit = (e) => { const w = canvas.clientWidth, h = canvas.clientHeight; if (e && w === this.size[0] && h === this.size[1]) return; this.size = [w, h]; this.apply(); this.active?.resize(...this.size); }; addEventListener('resize', fit); fit();
-    let prev = performance.now(), t = 0; this.r.setAnimationLoop((now) => { const real = Math.min(.4, (now - prev) / 1000), dt = Math.min(.04, real); prev = now; this.t = t += dt; const w = this.active; if (!w) return; if (w.update(dt, t, real) !== false) { this.r.render(w.scene, w.cam); this.pace(real * 1000); } else this.run = 0; });
+    const fit = (e) => { const w = canvas.clientWidth, h = canvas.clientHeight; if (e && w === this.size[0] && h === this.size[1]) return; this.size = [w, h]; if (e) this.due = true; else this.apply(); }; addEventListener('resize', fit); fit();
+    canvas.addEventListener('webglcontextrestored', () => { this.due = true; });
+    let prev = performance.now(), t = 0; this.r.setAnimationLoop((now) => { const real = Math.min(.4, (now - prev) / 1000), dt = Math.min(.04, real); prev = now; this.t = t += dt; const w = this.active; if (!w) return; const fresh = this.due; if (fresh) { this.due = false; this.apply(); w.resize(...this.size); } if (w.update(dt, t, real) !== false || fresh) { this.r.render(w.scene, w.cam); this.pace(real * 1000); } else this.run = 0; });
     this.up?.();
   }
   // If a phone can't keep up, draw slightly fewer pixels instead of fewer frames. It never drops below 1x and only moves one step at a time.
   scale = 1; run = 0; sum = 0; slow = 0;
-  pace(ms) { if (ms > 120) return; this.sum += ms; if (++this.run < 45) return; const avg = this.sum / this.run; this.run = this.sum = 0; this.slow = avg > 21 ? this.slow + 1 : 0; if (this.slow < 2 || this.scale <= .55) return; this.slow = 0; this.scale *= .82; this.apply(); this.active?.resize(...this.size); }
+  pace(ms) { if (ms > 120) return; this.sum += ms; if (++this.run < 45) return; const avg = this.sum / this.run; this.run = this.sum = 0; this.slow = avg > 21 ? this.slow + 1 : 0; if (this.slow < 2 || this.scale <= .55) return; this.slow = 0; this.scale *= .82; this.due = true; } // changing size wipes the canvas, so it happens right before the next drawing, never after one
   booted = new Promise((f) => { this.up = f; });
   apply() { const w = this.active, r = this.r; if (!r) return; r.setPixelRatio(Math.max(Math.min(1, devicePixelRatio), Math.min(devicePixelRatio, w?.dpr || 2) * this.scale)); r.setSize(...this.size, false); if (!w) return; r.toneMapping = w.tone ?? T.NoToneMapping; r.toneMappingExposure = w.exposure ?? 1; r.shadowMap.enabled = !!w.shadows; if (w.shadows) r.shadowMap.type = w.shadows; r.setClearColor(0, 0); }
   // let the graphics driver build a world's shaders in the background before it is first shown

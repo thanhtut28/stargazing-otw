@@ -23,7 +23,8 @@ let W = {}; const weaveOf = (k) => W[k] ||= weave[k]();
 
 /* Stitch maps. 50% grey is untouched cloth, lighter is thread, darker is a seam. */
 const AREA = [-25, -42, 50, 45]; // x, y, w, h in inches
-function stitch(draw) { const S = phone ? 32 : 60, [c, g] = canvas(AREA[2] * S, AREA[3] * S); g.fillStyle = '#808080'; g.fillRect(0, 0, c.width, c.height); g.setTransform(S, 0, 0, -S, -AREA[0] * S, (AREA[1] + AREA[3]) * S); g.lineJoin = 'round';
+let scale = 60; export const stitchScale = (n) => (scale = n);
+function stitch(draw) { const S = scale, [c, g] = canvas(AREA[2] * S, AREA[3] * S); g.fillStyle = '#808080'; g.fillRect(0, 0, c.width, c.height); g.setTransform(S, 0, 0, -S, -AREA[0] * S, (AREA[1] + AREA[3]) * S); g.lineJoin = 'round';
   const path = (p) => { g.beginPath(); p.forEach((q, i) => q.length === 4 ? g.quadraticCurveTo(...q) : i ? g.lineTo(...q) : g.moveTo(...q)); };
   draw({ thread: (p, l = 215) => { path(p); g.setLineDash([.11, .06]); g.lineWidth = .045; g.strokeStyle = `rgb(${l},${l},${l})`; g.stroke(); g.setLineDash([]); }, seam: (p, w = .09, l = 18) => { path(p); g.lineWidth = w; g.strokeStyle = `rgb(${l},${l},${l})`; g.stroke(); }, both: (p, f) => { f(p); f(p.map((q) => q.map((v, i) => i % 2 ? v : -v))); }, g }); return grey(tex(c)); }
 const teeStitch = (o) => stitch(({ thread, seam, both }) => {
@@ -55,9 +56,32 @@ const shapes = {
     }); return [base(true), base(false)];
   },
 };
-const S = {}; const stitchOf = (k) => S[k] ||= shapes[k]();
+export const size = phone ? 'sm' : 'lg', drawStitch = (k) => shapes[k](), shapeNames = Object.keys(shapes);
+/* decoded away from the main thread, then handed over ready to use */
+let bitmaps = typeof createImageBitmap === 'function'; // already upright and blended, so the upload is a plain copy
+export const picture = async (url) => { if (bitmaps) { try { const b = await createImageBitmap(await (await fetch(url)).blob(), { imageOrientation: 'flipY', premultiplyAlpha: 'premultiply', colorSpaceConversion: 'none' }); b.upsideDown = true; return b; } catch { bitmaps = false; } } const i = new Image(); i.src = url; await i.decode(); return i; };
+export const textureOf = async (url) => { const i = await picture(url), t = new T.Texture(i); if (i.upsideDown) t.flipY = false; return t; };
+const S = {}, wait = {}; export const stitched = (k) => (wait[k] ||= Promise.all([0, 1].slice(0, k === 'jacket' || k === 'pants' ? 2 : 1).map(async (n) => { const t = await textureOf(`/assets/stitch/${k}-${n}-${size}.webp`); t.anisotropy = phone ? 4 : 8; t.needsUpdate = true; return grey(t); })).then((t) => (S[k] = t)));
+const stitchOf = (k) => S[k];
 
 const blank = (() => { const t = new T.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1); t.needsUpdate = true; return t; })();
+export function dressUp(m, side, p) { const u = m.userData.u; u[side === 'front' ? 'tF' : 'tB'].value = p.tex; u[side === 'front' ? 'rF' : 'rB'].value.set(...p.rect); }
+/* The same cloth for phones: folds, stitching, prints and rim light worked out directly, at a fraction of the cost. Shares its textures with the full version. */
+export function liteCloth(full, base = 0x171717) {
+  return new T.ShaderMaterial({ side: T.DoubleSide, uniforms: { ...full.userData.u, uBase: { value: new T.Color(base) } },
+    vertexShader: 'attribute vec2 aPat,aAo; attribute float aTag; varying vec2 vPat,vAo; varying float vTag; varying vec3 vN,vP; void main(){ vPat=aPat; vAo=aAo; vTag=aTag; vN=mat3(modelMatrix)*normal; vec4 p=modelMatrix*vec4(position,1.); vP=p.xyz; gl_Position=projectionMatrix*viewMatrix*p; }',
+    fragmentShader: `varying vec2 vPat,vAo; varying float vTag; varying vec3 vN,vP; uniform sampler2D tF,tB,tS,tS2; uniform vec4 rF,rB,uAr; uniform float uWash,uRib; uniform vec3 uBase;
+      float lit(vec3 N,vec3 L,float i,float e){ return max(dot(N,L),0.)*i*(1.+e*9.); }
+      void main(){ vec3 V=normalize(cameraPosition-vP),N=normalize(vN); if(!gl_FrontFacing) N=-N; float nv=clamp(dot(N,V),0.,1.),e=pow(1.-nv,2.2),ao=clamp((gl_FrontFacing?vAo.x:vAo.y)*1.12,0.,1.);
+        vec2 q=(vPat-uAr.xy)/uAr.zw; float sv=.5; if(abs(vTag)>.5) sv=vTag>0.?texture2D(tS,q).r:texture2D(tS2,q).r; else sv+=uRib*.05*sin(vPat.x*21.);
+        vec3 c=uBase*(1.-max(.5-sv,0.)*1.3)+max(sv-.5,0.)*.11+uWash*.7; float k=0.;
+        if(gl_FrontFacing&&abs(vTag)>.5){ vec2 p=vTag>0.?vPat:vec2(-vPat.x,vPat.y); vec4 r=vTag>0.?rF:rB; vec2 w=(p-r.xy)/r.zw; vec4 t=vTag>0.?texture2D(tF,w):texture2D(tB,w); vec2 m=step(vec2(0.),w)*step(w,vec2(1.)); t*=m.x*m.y; k=t.a; c=mix(c,t.rgb/max(t.a,.001)*.95,k); }
+        float s=lit(N,vec3(-.198,.544,.815),1.9,e)+lit(N,vec3(.918,.279,-.279),2.3,e)+lit(N,vec3(-.918,.279,-.279),2.1,e);
+        vec3 o=c*(.34*s+.62*ao)*mix(.35,1.,ao)+vec3(KS)*(s*1.45+.28*ao)*ao*(1.-k*.8);
+        gl_FragColor=vec4(o,1.); #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`.replace('gl_FragColor=vec4(o,1.); #include','gl_FragColor=vec4(o,1.);\n#include').replace('KS', '.0105') });
+}
 export function cloth({ shape, base = 0x171717, weaveKind = 'jersey', front, back, sheen = 0x8a8a8a, wash = 0 }) {
   const st = stitchOf(shape), m = new T.MeshPhysicalMaterial({ color: base, roughness: .95, specularIntensity: .45, sheen: 1, sheenRoughness: .62, sheenColor: new T.Color(sheen), side: T.DoubleSide });
   const u = m.userData.u = { tF: { value: front?.tex || blank }, tB: { value: back?.tex || blank }, rF: { value: new T.Vector4(...(front?.rect || [99, 99, 1, 1])) }, rB: { value: new T.Vector4(...(back?.rect || [99, 99, 1, 1])) }, tS: { value: st[0] }, tS2: { value: st[1] || st[0] }, tW: { value: weaveOf(weaveKind) }, uW: { value: weaveKind === 'denim' ? .55 : .75 }, uAr: { value: new T.Vector4(...AREA) }, uBump: { value: weaveKind === 'denim' ? .02 : .011 }, uWash: { value: wash }, uRib: { value: shape === 'jacket' ? 0 : 1 } };
@@ -80,7 +104,7 @@ export function cloth({ shape, base = 0x171717, weaveKind = 'jersey', front, bac
 
 /* Print drawing helpers: every print is drawn from the real marks and typeface */
 const P2 = {}; export const markPath = (k) => P2[k] ||= new Path2D(marks[k].d);
-export function print(w, h, rect, draw, px = 1024) { if (phone) px = Math.round(px * .7); const s = px / Math.max(w, h), [c, g] = canvas(Math.round(w * s), Math.round(h * s)); g.scale(s, s); draw(g, { mark(k, x, y, mw, rot = 0) { const z = mw / 1000; g.save(); g.translate(x, y); g.rotate(rot); g.scale(z, z); g.translate(-500, -marks[k].h / 2); g.fill(markPath(k), 'evenodd'); g.restore(); },
+export function print(w, h, rect, draw, px = 1024) { const s = px / Math.max(w, h), [c, g] = canvas(Math.round(w * s), Math.round(h * s)); g.scale(s, s); draw(g, { mark(k, x, y, mw, rot = 0) { const z = mw / 1000; g.save(); g.translate(x, y); g.rotate(rot); g.scale(z, z); g.translate(-500, -marks[k].h / 2); g.fill(markPath(k), 'evenodd'); g.restore(); },
   text(t, x, y, size, sx = 1) { g.save(); g.translate(x, y); g.scale(sx, 1); g.font = `${100}px Killig`; g.scale(size / 100, size / 100); g.textAlign = 'center'; g.fillText(t, 0, 0); g.restore(); },
   arc(t, x, y, R, size, gap = 0) { g.save(); g.font = '100px Killig'; const z = size / 100, ws = [...t].map((q) => g.measureText(q).width * z + gap), tot = ws.reduce((a, b) => a + b, 0); let a = -tot / 2 / R; g.textAlign = 'center'; [...t].forEach((q, i) => { a += ws[i] / 2 / R; g.save(); g.translate(x + Math.sin(a) * R, y - Math.cos(a) * R); g.rotate(a); g.scale(z, z); g.fillText(q, 0, 0); g.restore(); a += ws[i] / 2 / R; }); g.restore(); },
   wear(n, max = .05) { g.save(); g.globalCompositeOperation = 'destination-out'; for (let i = 0; i < n; i++) { g.fillStyle = `rgba(0,0,0,${.3 + Math.random() * .6})`; const r = Math.random() ** 5 * max + .006; g.fillRect(Math.random() * w, Math.random() * h, r, r * (1 + Math.random() * 2)); } g.restore(); },
