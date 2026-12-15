@@ -1,0 +1,2 @@
+import Link from 'next/link';
+export default function NotFound() { return <main style={{ minHeight: '100svh', display: 'grid', placeContent: 'center', gap: 24, textAlign: 'center', position: 'relative' }}><h1 className="bl" style={{ fontSize: 'clamp(56px,9vw,140px)' }}>Nobody here</h1><p>This page has left the building.</p><p><Link className="btn" href="/closet">Go to the closet</Link></p></main>; }

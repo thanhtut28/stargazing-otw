@@ -1,0 +1,5 @@
+.sheet{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:none;color:#0a0a0a;overflow:hidden;--y:100%}
+.sheet::backdrop{background:#0a0a0a;opacity:0;transition:opacity .32s}.sheet[data-in]::backdrop{opacity:.5}
+.body{position:absolute;inset:auto 0 0;max-height:88dvh;display:flex;flex-direction:column;background:#ececed;transform:translateY(100%);transition:transform .42s cubic-bezier(.2,.85,.2,1);padding-bottom:env(safe-area-inset-bottom)}
+.sheet[data-in] .body{transform:translateY(var(--y))}.sheet[data-in]{--y:0px}.sheet[data-drag] .body{transition:none}
+.body header{flex:none;display:grid;grid-template-columns:1fr auto;align-items:center;padding:22px 18px 8px;touch-action:none;position:relative;cursor:grab}.body header i{position:absolute;left:50%;top:9px;width:44px;height:4px;margin-left:-22px;background:#0a0a0a}.body h2{font:400 18px/1.2 Bat,sans-serif}.body header button{padding:12px 0 12px 20px}
